@@ -80,8 +80,17 @@ def live_allowlist_missing(root):
     return missing
 
 
-def iter_docs(root, use_live=True):
+# 未来桶（开放问题 / 项目计划）:task_plan 是当前记忆,不是历史;条款代号的定义可以住在这里。
+# 默认不并入 iter_docs:check-code-refs 会把"还没建的文件"当成缺链,而计划本来就会点未来的路径。
+# 只在需要"一处成文"对账的检查器里 include_plans=True。
+PLAN_DOCS = ("task_plan.md",)
+
+
+def iter_docs(root, use_live=True, include_plans=False):
     """Yield current docs: docs/.live when present, else docs/ minus excluded; + L1.
+
+    + PLAN_DOCS when include_plans is true (clause definitions in the future
+    bucket count as definitions; code-path checks keep plans out).
 
     A project without docs/.live keeps the old behaviour, so existing projects
     are not broken. With docs/.live, only the allowlisted docs count as
@@ -106,7 +115,7 @@ def iter_docs(root, use_live=True):
             for fn in sorted(filenames):
                 if fn.endswith((".md", ".markdown")):
                     yield os.path.join(dirpath, fn)
-    for name in L1_NAMES:
+    for name in L1_NAMES + (PLAN_DOCS if include_plans else ()):
         path = os.path.join(root, *name.split("/"))
         if os.path.isfile(path):
             yield path

@@ -1,11 +1,13 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -161,7 +163,7 @@ class ScriptTests(unittest.TestCase):
             root = Path(tmp)
             write(
                 root / "docs" / "modules" / "moved.md",
-                "# M\n\nnovelty=N2\n\n## [不变量]\n\n- x\n",
+                "# M\n\n> **状态:** built（五件套已上移 L2）\n\nnovelty=N2\n\n## [不变量]\n\n- x\n",
             )
             proc = run_script("run-n2-acceptance.py", "--root", ".", "--strict", cwd=root)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
@@ -392,6 +394,32 @@ class ScriptTests(unittest.TestCase):
             self.assertIn("[live-missing]", proc.stdout)
             self.assertIn("missing.md", proc.stdout)
 
+    def test_check_consistency_counts_task_plan_definitions(self):
+        """未来桶也是当前记忆:代号定义住 task_plan 时不算悬空。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root / "AGENTS.md", "# L1\n\n见 Q-1。\n")
+            write(root / "docs" / ".live", "a.md\n")
+            write(root / "docs" / "a.md", "见 Q-1。\n")
+            write(
+                root / "task_plan.md",
+                "# 未来桶\n\n| # | 问题 |\n|---|---|\n| **Q-1** | 检测面放哪 |\n",
+            )
+            proc = run_script("check-consistency.py", "--root", ".", "--strict", cwd=root)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertNotIn("[dangling-code] Q-1", proc.stdout)
+
+    def test_check_code_refs_skips_task_plan(self):
+        """计划点的是未来路径:check-code-refs 不把 task_plan 算进现状文档。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root / "AGENTS.md", "# L1\n")
+            write(root / "docs" / "a.md", "clean\n")
+            write(root / "task_plan.md", "建 `game/src/future.js`。\n")
+            proc = run_script("check-code-refs.py", "--root", ".", "--strict", cwd=root)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertNotIn("[missing-ref]", proc.stdout)
+
     def test_check_consistency_duplicate_literal(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -464,11 +492,11 @@ class ScriptTests(unittest.TestCase):
             write(root / "AGENTS.md", "# L1\n")
             write(
                 root / "docs" / "modules" / "n1.md",
-                "# N1\n\nnovelty=N1\n\n## [不变量]\n\n- x\n",
+                "# N1\n\n> **状态:** built\n\nnovelty=N1\n\n## [不变量]\n\n- x\n",
             )
             write(
                 root / "docs" / "modules" / "n2.md",
-                "# N2\n\nnovelty=N2\n\n### 危险实现清单\n\n"
+                "# N2\n\n> **状态:** partial\n\nnovelty=N2\n\n### 危险实现清单\n\n"
                 "| # | 最可能被写成的样子 | 为什么错 | 由谁挡住 |\n"
                 "|---|---|---|---|\n| 1 | x | y | z |\n",
             )
@@ -481,6 +509,36 @@ class ScriptTests(unittest.TestCase):
             self.assertNotIn("n1.md", proc.stdout)
             self.assertIn("n2.md", proc.stdout)
             self.assertIn("module-missing-failure-semantics", proc.stdout)
+
+    def test_check_doc_refs_flags_l1_project_name_placeholder(self):
+        """L1 首行 `# [项目名]` 未填——占位符扫描要覆盖 L1,不只 docs/。"""
+        ps = shutil.which("pwsh") or shutil.which("powershell")
+        if not ps:
+            self.skipTest("PowerShell not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root / "AGENTS.md", "# [项目名]\n\n> **只写现状:** 不含日期。\n")
+            write(root / "docs" / "architecture.md", "# 架构\n")
+            proc = subprocess.run(
+                [ps, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(SCRIPTS / "check-doc-refs.ps1")],
+                cwd=str(root), capture_output=True, text=True,
+                encoding="utf-8", errors="replace",
+            )
+            self.assertIn("[placeholder]", proc.stdout)
+            self.assertIn("AGENTS.md:1", proc.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root / "AGENTS.md", "# 特能飞(Hoverster)\n\n> **只写现状:** 不含日期。\n")
+            write(root / "docs" / "architecture.md", "# 架构\n")
+            clean = subprocess.run(
+                [ps, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(SCRIPTS / "check-doc-refs.ps1")],
+                cwd=str(root), capture_output=True, text=True,
+                encoding="utf-8", errors="replace",
+            )
+            self.assertNotIn("[placeholder]", clean.stdout)
 
     def test_check_doc_refs_n2_home_only(self):
         ps = shutil.which("pwsh") or shutil.which("powershell")
@@ -495,7 +553,7 @@ class ScriptTests(unittest.TestCase):
                 "# L2\n\nnovelty=N2\n\nN2: §2 分配算法\n",
             )
             write(root / "docs" / "design-contract.md", "# Contract\n\nN2: §3 重试语义\n")
-            write(root / "docs" / "modules" / "fenced.md", "# Fenced\n\n```\nnovelty=N2\n```\n")
+            write(root / "docs" / "modules" / "fenced.md", "# Fenced\n\n> **状态:** built\n\n```\nnovelty=N2\n```\n")
             # N2 五件套的家：缺验收应报(L2)
             write(
                 root / "docs" / "architecture.md",
@@ -527,7 +585,7 @@ class ScriptTests(unittest.TestCase):
             write(root / "AGENTS.md", "# L1\n")
             write(
                 root / "docs" / "modules" / "multi.md",
-                "# M\n\nnovelty=N2\n\n### 危险实现清单\n\n"
+                "# M\n\n> **状态:** partial\n\nnovelty=N2\n\n### 危险实现清单\n\n"
                 "| # | 最可能被写成的样子 | 为什么错 | 由谁挡住 |\n"
                 "|---|---|---|---|\n| 1 | x | y | z |\n\n"
                 "**验收**: python -c \"print(1)\"\n\n"
@@ -599,6 +657,7 @@ class ScriptTests(unittest.TestCase):
             )
             write(
                 root / "docs" / "modules" / "m.md",
+                "> **状态:** built\n\n"
                 "> 出处：被拒方案见 docs/decisions/ADR-001\n"
                 "因为 docs/decisions/ADR-001 规定，所以这样做。\n",
             )
@@ -609,8 +668,8 @@ class ScriptTests(unittest.TestCase):
                 encoding="utf-8", errors="replace",
             )
             # `> 出处：…` 行已退役:它和普通引用一样是"现状文档引记录"
-            self.assertIn("m.md:1", proc.stdout)
-            self.assertIn("m.md:2", proc.stdout)
+            self.assertIn("m.md:3", proc.stdout)
+            self.assertIn("m.md:4", proc.stdout)
 
     def test_check_doc_refs_l1_entry_ref_ps1(self):
         ps = shutil.which("pwsh") or shutil.which("powershell")
@@ -637,6 +696,84 @@ class ScriptTests(unittest.TestCase):
             self.assertIn("l1-entry-ref", proc.stdout)
             self.assertNotIn("AGENTS.md:3", proc.stdout)
 
+    def test_check_doc_refs_status_rules(self):
+        """状态行：缺行、索引不一致、built 仍写「未接入」；planned 不误判。"""
+        ps = shutil.which("pwsh") or shutil.which("powershell")
+        if not ps:
+            self.skipTest("PowerShell not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "AGENTS.md",
+                "| 想知道 | 去哪 | 位置 | 状态 |\n"
+                "|---|---|---|---|\n"
+                "| 车 | `docs/modules/car.md` | L3 | 部分 |\n"
+                "| 世界 | `docs/modules/world.md` | L3 | 计划 |\n",
+            )
+            write(root / "docs" / "modules" / "car.md", "# 车\n\n> **状态:** partial(车已建)\n")
+            write(
+                root / "docs" / "modules" / "world.md",
+                "# 世界\n\n> **状态:** planned(路未建)\n\n- **验收**:未接入\n",
+            )
+            write(root / "docs" / "modules" / "nostatus.md", "# 缺状态\n\n正文。\n")
+
+            def run():
+                return subprocess.run(
+                    [ps, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                     "-File", str(SCRIPTS / "check-doc-refs.ps1")],
+                    cwd=str(root), capture_output=True, text=True,
+                    encoding="utf-8", errors="replace",
+                )
+
+            proc = run()
+            self.assertIn("[status-missing] docs/modules/nostatus.md", proc.stdout)
+            self.assertNotIn("[status-mismatch]", proc.stdout)
+            self.assertNotIn("[status-contradiction]", proc.stdout)
+
+            # 索引写「已建」而文档头是 partial → mismatch
+            write(root / "AGENTS.md", "| 车 | `docs/modules/car.md` | L3 | 已建 |\n")
+            proc = run()
+            self.assertIn("[status-mismatch]", proc.stdout)
+
+            # 文档头改 built 但验收还写「未接入」→ contradiction
+            write(root / "docs" / "modules" / "car.md", "# 车\n\n> **状态:** built\n\n- **验收**:未接入\n")
+            proc = run()
+            self.assertIn("[status-contradiction]", proc.stdout)
+
+            # 模板占位符 状态: ? → placeholder（同时也算缺状态）
+            write(root / "docs" / "modules" / "car.md", "# 车\n\n> **状态:** ?\n")
+            write(root / "AGENTS.md", "| 车 | `docs/modules/car.md` | L3 | — |\n")
+            proc = run()
+            self.assertIn("[placeholder]", proc.stdout)
+            self.assertIn("[status-missing] docs/modules/car.md", proc.stdout)
+
+    def test_check_doc_refs_sh_status_rules(self):
+        git_bash = r"C:\Program Files\Git\bin\bash.exe"
+        bash = git_bash if os.path.exists(git_bash) else shutil.which("bash")
+        if not bash:
+            self.skipTest("bash not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root / "AGENTS.md", "| 车 | `docs/modules/car.md` | L3 | 部分 |\n")
+            write(root / "docs" / "modules" / "car.md", "# 车\n\n> **状态:** partial\n")
+            write(root / "docs" / "modules" / "nostatus.md", "# 缺\n\n正文。\n")
+
+            def run():
+                return subprocess.run(
+                    [bash, str(SCRIPTS / "check-doc-refs.sh").replace("\\", "/")],
+                    cwd=str(root), capture_output=True, text=True,
+                    encoding="utf-8", errors="replace",
+                )
+
+            proc = run()
+            self.assertIn("[status-missing] docs/modules/nostatus.md", proc.stdout)
+            self.assertNotIn("[status-missing] docs/modules/car.md", proc.stdout)
+            self.assertNotIn("[status-mismatch]", proc.stdout)
+
+            write(root / "AGENTS.md", "| 车 | `docs/modules/car.md` | L3 | 已建 |\n")
+            proc = run()
+            self.assertIn("[status-mismatch]", proc.stdout)
+
     def test_l1_template_is_project_memory_only(self):
         text = (ROOT / "templates" / "l1-memory.md").read_text(encoding="utf-8")
         self.assertLessEqual(len(text.splitlines()), 70)
@@ -649,23 +786,34 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("三时间轴", methodology)
         self.assertIn("铁律", methodology)
 
-    def test_decisions_readme_template_is_clean(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            write(
-                root / "docs" / "decisions" / "README.md",
-                (ROOT / "templates" / "decisions-readme.md").read_text(encoding="utf-8"),
-            )
-            write(
-                root / "docs-templates" / "adr-template.md",
-                (ROOT / "templates" / "adr-template.md").read_text(encoding="utf-8"),
-            )
-            write(
-                root / "docs-templates" / "lifecycle.md",
-                (ROOT / "references" / "lifecycle.md").read_text(encoding="utf-8"),
-            )
-            proc = run_script("check-code-refs.py", "--root", ".", "--strict", cwd=root)
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+    def test_dual_use_files_only_reference_deployed_templates(self):
+        """投放件里写的 docs-templates/X.md，必须是 deployment.md 真会投过去的东西。
+
+        2026-11-03：adr-template 曾被这样引用，但 deployment 只把它当实例产出，
+        项目里解析不到；这条防同一类悬空指针。
+        """
+        dep_lines = (ROOT / "references" / "deployment.md").read_text(encoding="utf-8").splitlines()
+        deployed, sec = set(), False
+        for line in dep_lines:
+            if line.startswith("## 三") or line.startswith("## 四"):
+                sec = True
+            elif line.startswith("## "):
+                sec = False
+            if sec and line.startswith("| `"):
+                deployed |= set(re.findall(r"`docs-templates/([\w.-]+\.md)`", line))
+        self.assertTrue(deployed, "deployment.md §三/§四 里没解析出 docs-templates 投放目标")
+
+        dual_use = [ROOT / "references" / n for n in (
+            "lifecycle.md", "verification.md", "acceptance.md",
+            "teach-back-verifier-prompt.md",
+        )]
+        for path in sorted((ROOT / "templates").glob("*.md")) + dual_use:
+            text = path.read_text(encoding="utf-8")
+            for name in re.findall(r"`docs-templates/([\w.-]+\.md)`", text):
+                self.assertIn(
+                    name, deployed,
+                    "{} 指向未投放的 docs-templates/{}".format(path.name, name),
+                )
 
     def test_templates_do_not_teach_reverse_adr_links(self):
         for name in ("adr-template.md", "decisions-readme.md"):
@@ -676,6 +824,76 @@ class ScriptTests(unittest.TestCase):
     def test_glossary_template_has_no_record_reference(self):
         text = (ROOT / "templates" / "glossary.md").read_text(encoding="utf-8")
         self.assertNotIn("docs/decisions/", text)
+
+    def test_templates_carry_no_delivery_residue(self):
+        """反向闭包：模板正文不留投放过程的话（deployment.md §一 第 7 条）。"""
+        patterns = [
+            line.strip()
+            for line in (SCRIPTS / "delivery-residue.txt").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertTrue(patterns, "delivery-residue.txt 里没有可用的词条")
+        for path in sorted((ROOT / "templates").glob("*.md")):
+            in_fence = False
+            fence = ""
+            for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                s = line.lstrip()
+                if not in_fence and (s.startswith("```") or s.startswith("~~~")):
+                    in_fence, fence = True, s[:3]
+                    continue
+                if in_fence:
+                    if s.startswith(fence):
+                        in_fence, fence = False, ""
+                    continue
+                for pat in patterns:
+                    self.assertIsNone(
+                        re.search(pat, line),
+                        "{}:{} 投放残留（{}）".format(path.name, lineno, pat),
+                    )
+
+    def test_delivery_residue_is_reported_and_clean_project_is_quiet(self):
+        """项目侧检查：残留能红一次，干净项目不报（负控）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "AGENTS.md",
+                "# Demo\n\n> **本文件是项目 L1(根记忆文件)的模板**。\n",
+            )
+            dirty = run_script("check-consistency.py", "--root", ".", cwd=root)
+            self.assertIn("[delivery-residue]", dirty.stdout)
+            self.assertIn("AGENTS.md:3", dirty.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root / "AGENTS.md", "# Demo\n\n## 项目概述\n\n一句话。\n")
+            clean = run_script("check-consistency.py", "--root", ".", cwd=root)
+            self.assertNotIn("[delivery-residue]", clean.stdout)
+
+    def test_delivery_residue_covers_deployed_templates(self):
+        """docs-templates/ 被一致性检查排除,但模板副本正落在这里,必须扫。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root / "AGENTS.md", "# Demo\n")
+            write(
+                root / "docs-templates" / "module-doc.md",
+                "# Module\n\n> **使用方式:** 复制本文件到 `docs/modules/x.md` 后填写。\n",
+            )
+            proc = run_script("check-consistency.py", "--root", ".", cwd=root)
+            self.assertIn("[delivery-residue]", proc.stdout)
+            self.assertIn("docs-templates/module-doc.md:3", proc.stdout)
+
+    def test_delivery_residue_skips_fenced_code_but_scans_comments(self):
+        """fenced code 是示例，放过；HTML 注释照扫——AI 也把它当指令读。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "AGENTS.md",
+                "# Demo\n\n```\n复制本文件到 docs/demo.md\n```\n\n"
+                "<!-- 填完请删掉本注释，然后复制到项目根 -->\n",
+            )
+            proc = run_script("check-consistency.py", "--root", ".", cwd=root)
+            self.assertEqual(proc.stdout.count("[delivery-residue]"), 1, proc.stdout)
+            self.assertIn("AGENTS.md:7", proc.stdout)
 
     def test_core_code_card_labels_clean(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -742,7 +960,7 @@ class ScriptTests(unittest.TestCase):
             root = Path(tmp)
             write(root / "docs" / "architecture.md", "novelty=N2\n\n这一段没有可跑验收。\n")
             write(root / "docs" / "core-analysis.md", "novelty=N2\n\nL4 是阅读视图,不该被扫。\n")
-            write(root / "docs" / "modules" / "fenced.md", "# F\n\n```\nnovelty=N2\n```\n")
+            write(root / "docs" / "modules" / "fenced.md", "# F\n\n> **状态:** built\n\n```\nnovelty=N2\n```\n")
             proc = subprocess.run(
                 [bash, str(SCRIPTS / "check-doc-refs.sh").replace("\\", "/")],
                 cwd=str(root),
@@ -761,7 +979,11 @@ class ScriptTests(unittest.TestCase):
         bash = git_bash if os.path.exists(git_bash) else shutil.which("bash")
         if not bash:
             self.skipTest("bash not available")
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ):
+            # pre-commit 可能传入外层仓库的临时索引，测试的 git add 只能写自己的仓库。
+            for key in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR",
+                        "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+                os.environ.pop(key, None)
             root = Path(tmp)
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
             subprocess.run(["git", "config", "user.email", "a@b.c"], cwd=root, check=True)
@@ -800,6 +1022,18 @@ class SingleHomeTests(unittest.TestCase):
     """
 
     E_ONLY = ("三条出路", "记录寿命", "单一事实来源", "只在一个地方写", "唯一正文归属处")
+
+    # 投放件（acceptance / lifecycle）把这几块规则指向 methodology；
+    # methodology 一旦改掉这些节，投放件就指向空。分类不进文件，这条只守“还在不在”。
+    METHOD_RULE_MARKERS = ("4 层", "novelty", "五件套", "上指下")
+
+    def test_methodology_keeps_rules_dual_use_files_point_at(self):
+        text = (ROOT / "templates" / "methodology.md").read_text(encoding="utf-8")
+        missing = [m for m in self.METHOD_RULE_MARKERS if m not in text]
+        self.assertEqual(
+            missing, [],
+            "methodology.md 缺了被投放件引用的规则：{}".format(missing),
+        )
 
     def test_e_rules_are_not_restated_in_methodology(self):
         text = (ROOT / "templates" / "methodology.md").read_text(encoding="utf-8")

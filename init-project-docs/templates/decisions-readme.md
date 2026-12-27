@@ -55,8 +55,6 @@ date: 2026-10-24
 - 正面：下游可以长期保存引用。负面：写入时要生成并持久化 ID。跟进：迁移旧导出文件时补 ID。
 ```
 
-模板见 `docs-templates/adr-template.md`。
-
 ## 命名规则
 
 ```
@@ -67,9 +65,9 @@ adr-XXX-[短描述].md
 - 短描述用英文 kebab-case(例:`adr-003-use-event-sourcing`)。
 - 文件名编号必须与标题里的 ID 一致（`adr-003-*.md` ↔ `# ADR-003:`）。
 
-## 不做索引
+## 索引就是目录本身
 
-**主目录即名单**:`ls` 就是工作台的清单;退役记录在 git 里,用 `git log -- docs/decisions/` 看。不维护 README 里的清单块,也不手写索引。
+**主目录即名单**:`ls` 就是工作台的清单;退役记录在 git 里,用 `git log -- docs/decisions/` 看。清单块与手写索引都由目录本身承担。
 
 ## 退役
 

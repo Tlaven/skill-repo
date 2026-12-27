@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-doc-refs.sh — 结构性对账:docs/ 里的死链(含大小写错链:目标存在但大小写不一致,大小写敏感系统上会断)、未填占位符、标了 N2 却缺 `**验收**` / 没有「危险实现清单」、N2 模块缺「失败语义」、危险实现清单行未填(空/占位符)、现状文档引记录、入口文档点具体 ADR 条目。
+# check-doc-refs.sh — 结构性核对:docs/ 里的死链(含大小写错链:目标存在但大小写不一致,大小写敏感系统上会断)、未填占位符、标了 N2 却缺 `**验收**` / 没有「危险实现清单」、N2 模块缺「失败语义」、危险实现清单行未填(空/占位符)、现状文档引记录、入口文档点具体 ADR 条目、L3 文档缺「状态:」行、索引状态与文档头不一致、状态 built 却仍写「未接入」。
 # Windows:本文件必须以 LF 检出(项目根 `.gitattributes` 加 `*.sh text eol=lf`)——CRLF 在 Linux / WSL / CI 上会直接语法错(Git Bash 多数版本能容忍,但别赌)。
 # 只做能机器判定的部分;语义一致性交给 teach-back 验证者(docs-templates/teach-back-verifier-prompt.md)。
 #
@@ -21,7 +21,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 L2_DOCS=$(sed -e 's/#.*//' -e 's/\r$//' -e 's/[[:space:]]*$//' -e '/^$/d' "$SCRIPT_DIR/l2-docs.txt" 2>/dev/null | tr '\n' ' ')
 [ -n "$L2_DOCS" ] || L2_DOCS="docs/architecture.md docs/architecture.markdown"
 
-# 按项目改:对账要**排除**的路径(扩展正则,匹配即跳过)。默认排除"不是本项目当前维护的文档"的那些:
+# 按项目改:核对要**排除**的路径(扩展正则,匹配即跳过)。默认排除"不是本项目当前维护的文档"的那些:
 # 存档层(如 docs/legacy/、docs/archive/、docs/experiment/、docs/scaffolds/)、**记录类**
 # (docs/decisions/、docs/reviews/——历史快照,引用退役术语 / 旧链接是常态,不是错误)、与
 # **待填件目录**(docs/templates/——有些项目把待填件放在 docs/ 内,待填件里的占位符不算本项目
@@ -109,11 +109,18 @@ done <<EOF
 $(grep -rno "${INC[@]}" -E '\]\([^)]+\)' docs 2>/dev/null)
 EOF
 
-# 2) 未填占位符 / TODO
-PH=$(grep -rni "${INC[@]}" -E 'TODO|TBD|与用户对话后填|novelty=N[?]|未填写|待补充' docs 2>/dev/null)
+# 2) 未填占位符 / TODO(docs/ 与 L1:模板首行的 [项目名] 也在这里兜底)
+PH=$(grep -rni "${INC[@]}" -E 'TODO|TBD|与用户对话后填|novelty=N[?]|状态[[:space:]]*[*]*[[:space:]]*(:|：)[[:space:]]*[?]|未填写|待补充|\[项目名\]' docs 2>/dev/null)
 [ -n "$DOC_EXCLUDE" ] && PH=$(printf '%s\n' "$PH" | grep -Evi "$DOC_EXCLUDE")
+L1PH=""
+for f in AGENTS.md CLAUDE.md .cursor/rules/project.mdc .windsurfrules .github/copilot-instructions.md; do
+  [ -f "$f" ] || continue
+  H=$(grep -niE 'TODO|TBD|与用户对话后填|novelty=N[?]|状态[[:space:]]*[*]*[[:space:]]*(:|：)[[:space:]]*[?]|未填写|待补充|\[项目名\]' "$f" 2>/dev/null)
+  [ -n "$H" ] && L1PH=$(printf '%s\n%s' "$L1PH" "$(printf '%s\n' "$H" | sed "s|^|$f:|")")
+done
+PH=$(printf '%s\n%s' "$PH" "$L1PH" | sed '/^$/d')
 if [ -n "$PH" ]; then
-  echo "[placeholder] docs/ 仍有未填占位符 / TODO:"
+  echo "[placeholder] docs/ 与 L1 仍有未填占位符 / TODO:"
   printf '%s\n' "$PH" | sed 's/^/  /'
   found=1
 fi
@@ -161,7 +168,56 @@ for f in $L2_DOCS docs/modules/*.md docs/modules/*.markdown; do
   fi
 done
 
-# 4) 现状文档不得引用记录类（ADR / decisions / reviews）；要引就引稳定代号。
+# 3b) 状态行：L3 文档必须声明 built / partial / planned；索引与文档头不一致、built 却仍写「未接入」都要报。
+STATUS_RE='状态[[:space:]]*[*]*[[:space:]]*(:|：)[[:space:]]*[*]*[[:space:]]*(built|partial|planned|已建|完成|部分|计划|未建)'
+status_token() {   # 从文件正文提取状态标记并归一；没有则输出空
+  local f=$1 body tok
+  [ -f "$f" ] || return 0
+  body=$(awk "$COMMENT_STRIP" "$f" 2>/dev/null)
+  tok=$(printf '%s\n' "$body" | grep -oE "$STATUS_RE" | head -n1 | grep -oE '(built|partial|planned|已建|完成|部分|计划|未建)$')
+  case "$tok" in
+    built|已建|完成) echo built ;;
+    partial|部分) echo partial ;;
+    planned|计划|未建) echo planned ;;
+  esac
+}
+norm_status() {
+  case "$1" in
+    built|已建|完成) echo built ;;
+    partial|部分) echo partial ;;
+    planned|计划|未建) echo planned ;;
+    *) echo "$1" ;;
+  esac
+}
+for f in docs/modules/*.md docs/modules/*.markdown; do
+  [ -f "$f" ] || continue
+  st=$(status_token "$f")
+  if [ -z "$st" ]; then
+    echo "[status-missing] $f: L3 文档缺「状态:」行(填 built / partial / planned)"
+    found=1
+    continue
+  fi
+  # 索引交叉核对：L1 里出现该路径的行，状态词必须与文档头一致
+  for l1 in AGENTS.md CLAUDE.md .cursor/rules/project.mdc .windsurfrules .github/copilot-instructions.md; do
+    [ -f "$l1" ] || continue
+    while IFS= read -r line; do
+      case "$line" in *"$f"*) ;; *) continue ;; esac
+      tok=$(printf '%s\n' "$line" | grep -oE '(built|partial|planned|已建|完成|部分|计划|未建)' | head -n1)
+      [ -z "$tok" ] && continue
+      it=$(norm_status "$tok")
+      if [ "$it" != "$st" ]; then
+        echo "[status-mismatch] $l1: 索引写「$tok」,$f 写「$st」"
+        found=1
+      fi
+    done < "$l1"
+  done
+  if [ "$st" = built ] && awk "$COMMENT_STRIP" "$f" 2>/dev/null | grep -q '未接入'; then
+    echo "[status-contradiction] $f: 状态=built,但正文仍有「未接入」"
+    found=1
+  fi
+done
+
+# 4) 现状文档不得引用记录类（ADR / decisions / reviews）；要引就引稳定条款代号。
 #    LIVE_DOCS = 现状 / 规则类文档;L2 用上面的 L2_DOCS。
 LIVE_DOCS="$L2_DOCS docs/design-contract.md docs/glossary.md docs/glossary.markdown docs/core-analysis.md docs/core-analysis.markdown"
 REF_PAT='docs/decisions/|docs/reviews/|ADR-[0-9]{3}|adr-[0-9]{3}-'
@@ -171,7 +227,7 @@ for f in $LIVE_DOCS docs/modules/*.md docs/modules/*.markdown; do
   LREF=$(awk "$COMMENT_STRIP" "$f" 2>/dev/null | awk '{printf "%d:%s\n", NR, $0}' | grep -iE "$REF_PAT" 2>/dev/null)
   if [ -n "$LREF" ]; then
     printf '%s\n' "$LREF" | while IFS= read -r l; do
-      echo "[live-doc-refs] $f:$l: 现状类文档引了记录类文档(记录会过期,条款不会;引条款请用稳定代号,如 D-14;要理由/被拒方案,从 L1 的活文档索引进)"
+      echo "[live-doc-refs] $f:$l: 现状类文档引了记录类文档(记录会过期,条款不会;引条款请用稳定条款代号,如 D-14;要理由/被拒方案,从 L1 的活文档索引进)"
     done
     found=1
   fi

@@ -1,4 +1,4 @@
-﻿# check-doc-refs.ps1 — 结构性对账:docs/ 里的死链(含大小写错链:目标存在但大小写不一致,大小写敏感系统上会断)、未填占位符、标了 N2 却缺 `**验收**` / 没有「危险实现清单」、N2 模块缺「失败语义」、危险实现清单行未填(空/占位符)、现状文档引记录、入口文档点具体 ADR 条目。
+﻿# check-doc-refs.ps1 — 结构性核对:docs/ 里的死链(含大小写错链:目标存在但大小写不一致,大小写敏感系统上会断)、未填占位符、标了 N2 却缺 `**验收**` / 没有「危险实现清单」、N2 模块缺「失败语义」、危险实现清单行未填(空/占位符)、现状文档引记录、入口文档点具体 ADR 条目、L3 文档缺「状态:」行、索引状态与文档头不一致、状态 built 却仍写「未接入」。
 # 用法:
 #   powershell -File check-doc-refs.ps1
 #   powershell -File check-doc-refs.ps1 -Strict
@@ -42,6 +42,9 @@ if ($DocExclude) {
 }
 
 $found = $false
+
+# L1 宿主文件名(项目根);占位符扫描与 #4b 共用
+$l1Files = @('AGENTS.md','CLAUDE.md','.cursor/rules/project.mdc','.windsurfrules','.github/copilot-instructions.md')
 
 # HTML 注释 + fenced code block 剥离(行数保真;模板引导注释 / 示例代码不算正文)——#3 计数与 #4 引用扫描共用
 function Strip-Comments([string[]]$lines) {
@@ -114,10 +117,16 @@ foreach ($f in $docsMd) {
   }
 }
 
-# 2) 未填占位符 / TODO
-$ph = $docsMd | Select-String -Pattern 'TODO|TBD|与用户对话后填|novelty=N[?]|未填写|待补充' -Encoding UTF8
+# 2) 未填占位符 / TODO(含 L1:模板首行的 [项目名] 也在这里兜底)
+$phPattern = 'TODO|TBD|与用户对话后填|novelty=N[?]|状态[:：]\s*\**\s*[?]|未填写|待补充|\[项目名\]'
+$phFiles = @($docsMd | ForEach-Object { $_.FullName })
+foreach ($f in $l1Files) {
+  if (Test-Path -LiteralPath $f) { $phFiles += (Get-Item -LiteralPath $f).FullName }
+}
+$ph = @()
+if ($phFiles.Count -gt 0) { $ph = @(Select-String -Path $phFiles -Pattern $phPattern -Encoding UTF8) }
 if ($ph) {
-  Write-Host '[placeholder] docs/ 仍有未填占位符 / TODO:'
+  Write-Host '[placeholder] docs/ 与 L1 仍有未填占位符 / TODO:'
   $ph | ForEach-Object { $relp = $_.Path.Substring($root.Length).TrimStart('\','/').Replace('\','/'); Write-Host "  ${relp}:$($_.LineNumber):$($_.Line)" }
   $found = $true
 }
@@ -169,7 +178,66 @@ foreach ($f in $targets) {
   }
 }
 
-# 4) 现状文档不得引用记录类（ADR / decisions / reviews）；要引就引稳定代号。
+# 3b) 状态行：L3 文档必须声明 built / partial / planned；索引与文档头不一致、built 却仍有「未接入」都要报。
+$statusRe = '状态[ \t]*\**[ \t]*[：:][ \t]*\**[ \t]*(built|partial|planned|已建|完成|部分|计划|未建)'
+function Normalize-Status([string]$t) {
+  switch -Regex ($t.Trim()) {
+    '^(built|已建|完成)$'   { return 'built' }
+    '^(partial|部分)$'      { return 'partial' }
+    '^(planned|计划|未建)$' { return 'planned' }
+  }
+  return $t.Trim()
+}
+$moduleStatus = @{}
+$moduleFiles = @()
+if (Test-Path 'docs/modules') {
+  $moduleFiles = @(Get-ChildItem 'docs/modules' -File | Where-Object { $DocExt -ccontains $_.Extension } |
+    ForEach-Object { $_.FullName.Substring($root.Length).TrimStart('\','/').Replace('\','/') })
+}
+foreach ($f in $moduleFiles) {
+  $raw = Get-Content -Raw -LiteralPath $f -Encoding UTF8
+  if ($null -eq $raw) { continue }
+  $body = (Strip-Comments ($raw -split "`n")) -join "`n"
+  $m = [regex]::Match($body, $statusRe)
+  if (-not $m.Success) {
+    Write-Host "[status-missing] ${f}: L3 文档缺「状态:」行(填 built / partial / planned)"
+    $found = $true
+    continue
+  }
+  $moduleStatus[$f] = Normalize-Status $m.Groups[1].Value
+}
+foreach ($f in $l1Files) {
+  if (-not (Test-Path -LiteralPath $f)) { continue }
+  $ln = 0
+  foreach ($line in (Get-Content -LiteralPath $f -Encoding UTF8)) {
+    $ln++
+    $docRel = ''
+    foreach ($cell in ($line -split '\|')) {
+      $c = $cell.Trim().Trim('`').Trim()
+      if ($c -match '^docs/modules/.+\.(md|markdown)$') { $docRel = $c; break }
+    }
+    if (-not $docRel -or -not $moduleStatus.ContainsKey($docRel)) { continue }
+    $ms = [regex]::Match($line, '(?<![A-Za-z])(built|partial|planned|已建|完成|部分|计划|未建)(?![A-Za-z])')
+    if (-not $ms.Success) { continue }
+    $idx = Normalize-Status $ms.Groups[1].Value
+    if ($idx -ne $moduleStatus[$docRel]) {
+      Write-Host "[status-mismatch] ${f}:${ln}: 索引写「$($ms.Groups[1].Value)」,${docRel} 写「$($moduleStatus[$docRel])」"
+      $found = $true
+    }
+  }
+}
+foreach ($f in $moduleStatus.Keys) {
+  if ($moduleStatus[$f] -ne 'built') { continue }
+  $raw = Get-Content -Raw -LiteralPath $f -Encoding UTF8
+  if ($null -eq $raw) { continue }
+  $body = (Strip-Comments ($raw -split "`n")) -join "`n"
+  if ($body -match '未接入') {
+    Write-Host "[status-contradiction] ${f}: 状态=built,但正文仍有「未接入」"
+    $found = $true
+  }
+}
+
+# 4) 现状文档不得引用记录类（ADR / decisions / reviews）；要引就引稳定条款代号。
 #    $liveDocs = 现状 / 规则类文档;L2 用上面的 $L2Docs。
 $liveDocs = @($L2Docs + @('docs/design-contract.md','docs/glossary.md','docs/glossary.markdown'))
 foreach ($n in @('docs/core-analysis.md','docs/core-analysis.markdown')) { if (Test-Path $n) { $liveDocs += $n } }
@@ -186,15 +254,14 @@ foreach ($f in $liveDocs) {
   foreach ($line in (Strip-Comments ($raw -split "`n"))) {   # 先剥注释 / fence；命中即报
     $ln++
     if ($line -match $refPat) {
-      Write-Host "[live-doc-refs] ${f}:${ln}:${line}: 现状类文档引了记录类文档(记录会过期,条款不会;引条款请用稳定代号,如 D-14;要理由 / 被拒方案,从 L1 的活文档索引进)"
+      Write-Host "[live-doc-refs] ${f}:${ln}:${line}: 现状类文档引了记录类文档(记录会过期,条款不会;引条款请用稳定条款代号,如 D-14;要理由 / 被拒方案,从 L1 的活文档索引进)"
       $found = $true
     }
   }
 }
 
 # 4b) 入口文档不得点具体 ADR 条目；目录级引用可以，000 模板例外。
-#    按项目改:L1 的宿主文件名(全部存在才查)。
-$l1Files = @('AGENTS.md','CLAUDE.md','.cursor/rules/project.mdc','.windsurfrules','.github/copilot-instructions.md')
+#    按项目改:L1 的宿主文件名(见顶部 $l1Files;全部存在才查)。
 foreach ($f in $l1Files) {
   if (-not (Test-Path -LiteralPath $f)) { continue }
   $raw = Get-Content -Raw -LiteralPath $f -Encoding UTF8

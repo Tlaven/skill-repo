@@ -20,8 +20,15 @@ Default checks:
   rotted. Record codes (`ADR-031`) are excluded — records expire, clauses do not.
 - Over-budget: **no default caps**. Line budgets are per-project judgement, not a
   rule this tool owns; pass `--max-lines N` to opt in, `--no-budget` to force off.
-- Scope: docs/.live when present (only allowlisted docs count as current);
-  --all-docs ignores it and scans every docs/ file (migration / audit).
+- Delivery residue: a current doc still carries lines meant for the person doing
+  the deployment (`this file is a template`, `copy this file to ...`). Judged by
+  `delivery-residue.txt` next to this script; fenced code is skipped, comments are
+  scanned. `docs-templates/` is scanned too (that is where copied templates live).
+  Skipped with a notice when the pattern file was not deployed.
+- Scope: docs/.live when present (only allowlisted docs count as current), plus
+  the root L1 and `task_plan.md` — the future bucket is current memory, not
+  history, so clause definitions may live there; --all-docs ignores .live and
+  scans every docs/ file (migration / audit).
 
 Opt-in:
 - Single-module terms (`--glossary-locality`): a glossary term mentioned
@@ -45,7 +52,71 @@ import re
 import sys
 from collections import defaultdict
 
-from _doc_common import active_mask, iter_docs, live_allowlist_missing, read_lines, rel
+from _doc_common import (
+    active_mask, fenced_mask, iter_docs, live_allowlist_missing, read_lines, rel,
+)
+
+RESIDUE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "delivery-residue.txt")
+
+
+def load_residue_patterns():
+    """Patterns from delivery-residue.txt; None when the file was not deployed."""
+    if not os.path.isfile(RESIDUE_FILE):
+        return None
+    patterns = []
+    for line in read_lines(RESIDUE_FILE):
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        patterns.append(re.compile(s))
+    return patterns
+
+
+def residue_hits(root, patterns, use_live=True):
+    """Current-doc lines that still carry delivery scaffolding.
+
+    Fenced code is skipped (examples may quote the phrases). HTML comments are
+    scanned on purpose: an AI reads them as instructions too, so scaffolding
+    hiding in `<!-- -->` is still scaffolding.
+
+    Scope is wider than the other checks: `docs-templates/` is excluded from
+    consistency scanning (it is not "current doc"), but that is exactly where
+    copied templates live, so residue must be looked for there too.
+    """
+    paths = list(iter_docs(root, use_live=use_live, include_plans=True))
+    for sub in ("docs-templates", "docs/templates"):
+        template_dir = os.path.join(root, *sub.split("/"))
+        if not os.path.isdir(template_dir):
+            continue
+        for dirpath, dirnames, filenames in os.walk(template_dir):
+            dirnames.sort()
+            for fn in sorted(filenames):
+                if fn.endswith((".md", ".markdown")):
+                    paths.append(os.path.join(dirpath, fn))
+
+    hits = []
+    seen = set()
+    for path in paths:
+        key = os.path.normcase(os.path.abspath(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        lines = read_lines(path)
+        mask = fenced_mask(lines)
+        for lineno, (line, in_fence) in enumerate(zip(lines, mask), 1):
+            if in_fence:
+                continue
+            for pat in patterns:
+                if pat.search(line):
+                    hits.append({
+                        "kind": "delivery-residue",
+                        "file": rel(root, path),
+                        "line": lineno,
+                        "pattern": pat.pattern,
+                        "text": line.strip()[:120],
+                    })
+                    break
+    return hits
 
 DEF_RE = re.compile(r"^\s*[-*]\s+\*\*([^*]+?)\*\*\s*[:：]\s*(.+)$")
 NUM_RE = re.compile(
@@ -168,7 +239,7 @@ def collect(root, ignore_keys, max_lines=None, use_live=True):
     all_texts = {}
     glossary_files = ("docs/glossary.md", "docs/glossary.markdown")
 
-    paths = list(iter_docs(root, use_live=use_live))
+    paths = list(iter_docs(root, use_live=use_live, include_plans=True))
     for name in ("README.md", "README.markdown"):
         path = os.path.join(root, name)
         if os.path.isfile(path) and path not in paths:
@@ -250,6 +321,13 @@ def main():
     if not args.all_docs:
         for entry in live_allowlist_missing(root):
             warnings.append({"kind": "live-missing", "entry": entry})
+
+    residue_patterns = load_residue_patterns()
+    if residue_patterns is None:
+        print("[delivery-residue] delivery-residue.txt not deployed; check skipped.",
+              file=sys.stderr)
+    elif residue_patterns:
+        warnings.extend(residue_hits(root, residue_patterns, use_live=not args.all_docs))
 
     for term, items in sorted(definitions.items()):
         if term in glossary_terms or len(items) > 1:
@@ -415,6 +493,9 @@ def main():
         elif kind == "live-missing":
             print("[live-missing] docs/.live lists {} but the file does not exist".format(
                 warning["entry"]))
+        elif kind == "delivery-residue":
+            print("[delivery-residue] {}:{}  {}".format(
+                warning["file"], warning["line"], warning["text"]))
 
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:

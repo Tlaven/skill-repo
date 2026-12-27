@@ -11,7 +11,7 @@
 3. **核心脚本是基座**，扩展不替换；可选脚本不默认接入；已决移除的不再接。
 4. **警告类脚本不要接成硬门禁**；结构性检查（`check-doc-refs`）可以在结果稳定后加 `--strict`；启发式警告（`check-consistency`）不进硬门禁。
 5. **机器只认写法，语义归复核。**「检查器过了」≠「文档对了」。
-6. **扫描面按工具不同**：Python 工具默认只扫 `.live` 白名单 + L1；`check-doc-refs` 按目录排除；`run-n2-acceptance` 的 L2 来自 `l2-docs.txt`。
+6. **扫描面按工具不同**：Python 工具默认只扫 `.live` 白名单 + L1 + 项目根 `task_plan.md`（未来桶是当前记忆，代号定义可以住这里）；`check-code-refs` 不扫 `task_plan`（计划本来就会点未来路径）；`check-doc-refs` 按目录排除；`run-n2-acceptance` 的 L2 来自 `l2-docs.txt`。
 7. **`--strict` 不是统一含义**：有的「有发现就退 1」，有的「只对特定发现退 1」，有的「`--run` 失败才退 1」。用前看各自说明。
 8. **平台双份**：`.sh` 与 `.ps1` 必须同输入同输出；改一边要两边都测。
 
@@ -35,7 +35,7 @@
 - **`check-docs-sync` 删**：只查「代码动了、文档没动」，不查对不对；纯重构必误报，还逼人「碰一下文档」。**这一问现在没有脚本**，复核时看 `review-backlog` 的契约变化。
 - **`lint-doc-structure` 删**：段落 / 标题 / 示例的风格启发式；可读性归复核与作者自检。
 - **`check-code-refs` 降为可选**：反引号路径有独特价值，但窄且与 `check-doc-refs` 重叠；只在项目大量使用反引号路径时接。
-- **`check-consistency` 保留待瘦身**：重复定义 / 悬空代号直接服务「一处成文」；下一轮砍掉数值、别名、单模块术语等低价值启发式。
+- **`check-consistency` 保留待瘦身**：重复定义 / 悬空条款代号直接服务「一处成文」；下一轮砍掉数值、别名、单模块术语等低价值启发式。
 - **`eval/run.ps1` 不随项目落地**：只跑 skill 侧单元测试，是维护入口，不是项目检查器。
 
 ## 三、工具矩阵
@@ -44,12 +44,12 @@
 | --- | --- | --- | --- | --- |
 | 对标代码 | `scripts/check-code-refs.py`（可选） | 脚本 | 项目需要时 | 路径 / 文件引用不存在；按需创建的 doc 标 `pending-doc` |
 | 对标代码 | `last verified` SHA（可选） | 约定 | 批次 / 里程碑 | 文档基线过期提醒 |
-| 自洽 | `scripts/check-doc-refs.sh/.ps1` | 脚本 | 编辑后 / CI（可选）/ 收尾 | 死链 / 占位符 / N2 缺验收（仅 N2 家：architecture / modules）/ 危险清单未填 / N2 模块缺失败语义 / 现状文档引记录 / 入口文档点具体 ADR 条目（`l1-entry-ref`） |
-| 自洽 | `scripts/check-consistency.py` | 脚本（警告） | 约束性变更 / 批次 | 重复定义 / 同名数值冲突 / 重复字面量 / 未登记术语定义 / 悬空条款代号 / 超行数预算 / 参数别名跨文档 / 单模块术语（可选） |
+| 自洽 | `scripts/check-doc-refs.sh/.ps1` | 脚本 | 一批文档改动收尾 / CI（可选） | 死链 / 占位符（含 L1 的 `[项目名]`）/ N2 缺验收（仅 N2 家：architecture / modules）/ 危险清单未填 / N2 模块缺失败语义 / 现状文档引记录 / 入口文档点具体 ADR 条目（`l1-entry-ref`） |
+| 自洽 | `scripts/check-consistency.py` | 脚本（警告） | 含约束性变更的批次收尾 | 重复定义 / 同名数值冲突 / 重复字面量 / 未登记术语定义 / 悬空条款代号 / 超行数预算 / 参数别名跨文档 / 单模块术语（可选） |
 | 核心逻辑 | `scripts/run-n2-acceptance.py` | 脚本 | 改代码前 / 批次 | 验收命令执行结果；无 manifest 只列不跑 |
 | 复核范围 | `scripts/review-backlog.sh/.ps1` | 脚本（辅助） | 复核前 | 上次复核以来的契约变化 + 编号变化 |
 | 可读性 | 复核 / 作者自检 | 约定 | 编辑后 / 批次 | 主流程长度 / 结构 / 是否抄实现 |
-| 历史边界 | `check-doc-refs` 的「现状文档引记录」 | 脚本代理 | 编辑后 / CI（可选）/ 收尾 | 现状文档引记录 |
+| 历史边界 | `check-doc-refs` 的「现状文档引记录」 | 脚本代理 | 一批文档改动收尾 / CI（可选） | 现状文档引记录 |
 | 语义一致性 | `verification.md` / teach-back | 独立复核 | 改代码前 / 里程碑 | 缺口 + 判定 |
 | 未来 | 无脚本 | 约定 / 复核 | 批次 | 状态 / 拍板人 / 结案条件 |
 
@@ -62,7 +62,7 @@
 | **功能** | `docs/` 的结构性对账：死链、占位符、N2 缺件、现状引记录、L1 点具体 ADR |
 | **适用范围** | `docs/`（按 `DOC_EXCLUDE` 排除）；N2 家；`LIVE_DOCS`；L1 |
 | **不适用** | 语义一致性；L4 当 N2 家；记录正文；模板正文 |
-| **查什么** | 死链（含大小写错链）、未填占位符、N2 缺 `**验收**` / 「危险实现清单」、N2 模块缺「失败语义」、危险清单行未填、现状文档引记录、L1 点具体 ADR 条目 |
+| **查什么** | 死链（含大小写错链）、未填占位符（`docs/` 与 L1，含首行 `[项目名]`）、N2 缺 `**验收**` / 「危险实现清单」、N2 模块缺「失败语义」、危险清单行未填、现状文档引记录、L1 点具体 ADR 条目 |
 | **输入 / 参数** | `--strict` |
 | **输出 / 退出码** | 结构发现；默认 0，`--strict` 有发现 1 |
 | **保证 / 不保证** | 只查「结构上在不在」；不判验收有效、不判语义；模块按 `novelty=N2` 与验收计数 |
@@ -115,14 +115,14 @@
 | 项 | 内容 |
 | --- | --- |
 | **功能** | 启发式一致性警告 |
-| **适用范围** | 当前文档 + README；`.live` 白名单；`--all-docs` 才扫全库；记录类文档不扫 |
+| **适用范围** | 当前文档 + README；`.live` 白名单；另有项目根 L1 与 `task_plan.md`（未来桶是当前记忆，悬空代号的合法定义位）；`--all-docs` 才扫全库；记录类文档不扫。**投放残留例外**：另扫 `docs-templates/` / `docs/templates/`（模板副本正落在这里） |
 | **不适用** | 语义正确性；向下引用判断（故意不做）；验收有效性 |
-| **查什么** | 重复定义、未登记术语定义、同名数值冲突、重复字面量、参数别名跨文档、悬空条款代号、超行数预算（显式）、单模块术语候选（可选）、`live-missing` |
+| **查什么** | 重复定义、未登记术语定义、同名数值冲突、重复字面量、参数别名跨文档、悬空条款代号、超行数预算（显式）、单模块术语候选（可选）、`live-missing`、投放残留（`delivery-residue`） |
 | **输入 / 参数** | `--strict`、`--json`、`--ignore`、`--ignore-alias`、`--max-lines`、`--no-budget`、`--glossary-locality`、`--min-term-mentions`、`--all-docs` |
 | **输出 / 退出码** | 警告清单；默认 0，`--strict` 有警告 1 |
 | **保证 / 不保证** | 只作启发式；不判语义；默认没有行数预算；不进 pre-commit 门禁 |
 | **配置点** | 术语表路径、忽略键 / 别名、行数预算 |
-| **已知边界** | 定义语境、术语表表头、单模块术语候选仍是启发式；语义判断归复核 |
+| **已知边界** | 定义语境、术语表表头、单模块术语候选仍是启发式；语义判断归复核。投放残留按脚本旁的 `delivery-residue.txt` 判，只剥 fenced code、注释照扫；该文件缺失时打印提示并跳过 |
 
 ### 6. `_doc_common.py` / `l2-docs.txt`（依赖）
 
@@ -131,11 +131,11 @@
 | **功能** | `_doc_common.py`：Python 检查器共享库；`l2-docs.txt`：L2 文件名清单（不是脚本，但所有检查器都读它） |
 | **适用范围** | 共享库被 `run-n2-acceptance` / `check-consistency`（以及可选的 `check-code-refs`）import；清单随 `scripts/` 同拷 |
 | **不适用** | 独立运行；项目文档规则 |
-| **内容** | L1 文件名、默认排除目录、`.live` 白名单、`scripts/l2-docs.txt`、`iter_docs`、fenced / comment mask、`read_lines`、`rel` |
+| **内容** | L1 文件名、计划文件名（`PLAN_DOCS`）、默认排除目录、`.live` 白名单、`scripts/l2-docs.txt`、`iter_docs`（`include_plans` 开关）、fenced / comment mask、`read_lines`、`rel` |
 | **输出 / 退出码** | 无 |
 | **保证 / 不保证** | 保证几个 Python 检查器口径一致；不单独拷会 import 失败 |
 | **配置点** | 无；必须与其他 Python 脚本同拷。L2 文件名改这里，不要在脚本里再写一份 |
-| **已知边界** | 空 `.live` 会让 `iter_docs` 只产出 L1；注释 mask 按行处理 |
+| **已知边界** | 空 `.live` 会让 `iter_docs` 只产出 L1（加 `include_plans=True` 时再加 `task_plan.md`）；`check-code-refs` 默认不扫计划，避免把未来路径当缺链；注释 mask 按行处理 |
 
 ### 7. `eval/run.ps1`（skill 自身验收）
 
@@ -177,7 +177,7 @@ python scripts/run-n2-acceptance.py --root . --manifest docs/n2-acceptance.json
 # 3) N2 验收：真的跑（只在显式 manifest 下执行）
 python scripts/run-n2-acceptance.py --root . --manifest docs/n2-acceptance.json --run
 
-# 4) 一致性警告（约束性变更 / 批次；--ignore 可忽略指定数值键）
+# 4) 一致性警告（含约束性变更的批次收尾；--ignore 可忽略指定数值键）
 python scripts/check-consistency.py --root . --ignore localhost,http,https
 #    术语下沉候选（可选、粗判，人工复核）
 python scripts/check-consistency.py --root . --glossary-locality --ignore amp,wl
@@ -208,7 +208,7 @@ python scripts/check-consistency.py --root . --max-lines 400
 
 没有 manifest 时，脚本只在 N2 家（`docs/architecture.*`，以及**实际承载五件套**的 `docs/modules/*`——以文件里出现「危险实现清单」为准）扫描 `novelty=N2`，并取**从该标记到下一个 `novelty=` 标记（或文件末）**之间的第一条 `**验收**`，打印「发现但未执行」，输出明确标 **未复跑**；这不算通过。`--strict` 可要求每条 N2 都有 `**验收**` 行。`--timeout`（默认 300s）控制 `--run` 时单条命令的超时。
 
-**里程碑 / 发布**：全部脚本；命中四信号才开复核，档位按 `P-1` 选（见 M5）。
+**里程碑 / 发布**：集中运行已接入且适用的脚本；命中四信号才开复核，档位按 `P-1` 选（见 M5）。
 
 **非 git 项目**：`review-backlog` 的 delta 能力不可用 → 退化为人工清单，并在文档里标「未复跑」。
 
@@ -217,7 +217,7 @@ python scripts/check-consistency.py --root . --max-lines 400
 ### 7.1 先分清两个时机
 
 - **改代码前（主战场）**：可选 `check-code-refs` + 约束变更时 `check-consistency` + N2 变更时 `run-n2-acceptance` + 相关视角的复核（M5）。文档是实现的约束，这一步才是「提前拦截」。
-- **commit（轻）**：不默认接脚本；结构检查放 CI / 收尾，复核时用 `review-backlog` 看契约 delta。
+- **文档改动与提交**：确认一处改动后，就把它写进对应的文档并保存。等一批相关文档都改完，再按需运行检查脚本。一批可以包含多轮对话或编辑。普通提交不默认接脚本。进入独立复核时，用 `review-backlog` 汇总自上次复核以来的契约变化。
 
 ### 7.2 先拷进项目
 
@@ -314,14 +314,14 @@ jobs:
 **C. 宿主钩子（Claude Code / OpenCode / …）**
 
 各宿主机制不同（Claude Code 有 hooks 事件如 Stop / PreToolUse；OpenCode 有 plugin），**skill 不硬绑**。
-通用做法：在「一轮结束 / 每次写文件后」触发 `check-doc-refs.sh`（非 `--strict`），**只打印提醒、不阻塞**。
+项目需要自动提醒时，可用宿主钩子在一批文档改动收尾运行 `check-doc-refs.sh`（非 `--strict`），**只打印提醒、不阻塞**。
 宿主钩子更适合轻提醒；**门禁交给 CI / pre-commit**。
 
 ### 7.6 何时用哪个
 
 | 脚本 | 查什么 | 误报 | 建议 |
 | --- | --- | --- | --- |
-| `check-doc-refs` | 结构类 → 见 §四 | 低-中 | 先当提醒，**检查结果干净**后加 `--strict`；建议放编辑后 / CI（可选）/ 收尾，不挡每次提交 |
+| `check-doc-refs` | 结构类 → 见 §四 | 低-中 | 先当提醒，**检查结果干净**后加 `--strict`；建议放一批文档改动收尾或可选 CI，不挡每次提交 |
 | `review-backlog` | 复核 delta | 无判定 | 复核前手动跑；不拦门禁 |
 | `check-code-refs.py`（可选） | 内联代码引用 → 见 §四 | 低 | 只在项目大量使用反引号路径时接 |
 | `run-n2-acceptance.py` | N2 验收命令执行结果；无 manifest 只列不跑 | 取决于项目 | 改代码前 / 批次；`--run` 才执行 |
