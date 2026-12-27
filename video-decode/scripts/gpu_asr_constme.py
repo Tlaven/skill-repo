@@ -6,10 +6,13 @@
       CPU 备用路径: asr_transcribe.py (GPU 不可用时)。
 
 实测 (2026-10-09, AMD RX 6650 XT, medium): 610s 音频 → 83.5s (≈7.3x 实时)。
-模型无自动语言检测 → 必须显式 --lang (默认 zh)。
+模型无自动语言检测 → `--lang` **必填, 无默认值**。
+    (2026-11-15 起: 旧版默认 zh, 英文视频会被强制翻成中文并触发重复幻觉 —
+     实测 oik3S_oDJc4 29 分钟英文视频产出繁体中文稿, 后 900 行是
+     "所以在Go的價格上是55%" 循环。宁可报错, 不可静默猜语言。)
 
 用法:
-    python gpu_asr_constme.py --url "URL" [--model medium|small|large-v3] [--lang zh] [--workdir DIR]
+    python gpu_asr_constme.py --url "URL" --lang en|zh|ja ... [--model medium|small|large-v3] [--workdir DIR]
     python gpu_asr_constme.py --audio "path.mp4" [...]
 
 输出 (url 模式默认 <临时目录>/video-decode/<id>; audio 模式默认音频同目录):
@@ -196,7 +199,9 @@ def main():
     src.add_argument("--url", help="视频 URL (先经 yt_transcript.py 确认真无字幕)")
     src.add_argument("--audio", help="已有音频/视频文件路径")
     ap.add_argument("--model", default="medium", choices=list(MODELS))
-    ap.add_argument("--lang", default="zh", help="语言 (模型无自动检测, 必须显式; 默认 zh)")
+    ap.add_argument("--lang", required=True,
+                    help="spoken language, e.g. en / zh / ja (必填: 模型无自动语言检测; "
+                         "刻意不给默认值, 以免把英文视频静默翻成中文)")
     ap.add_argument("--workdir", default=None)
     ap.add_argument("--gpu", default=None, help="指定 adapter 名; 缺省自动选第一个非基础渲染适配器")
     ap.add_argument("--tool-root", default=TOOL_ROOT_DEFAULT)
