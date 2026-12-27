@@ -142,8 +142,9 @@ def update_index_cache(item, today, force=False):
     # 拉全量历史
     df = None
     if item["type"] == "cn":
-        # A股指数: 东财优先, 失败自动切新浪 (独立通道, 东财封禁时可用)
-        df = safe_call(ak.stock_zh_index_daily_em, symbol=item["symbol"])
+        # A股指数: 东财优先 (1.20.44 起接口改名为 index_zh_daily_em), 失败自动切新浪
+        em_fn = getattr(ak, "index_zh_daily_em", None) or getattr(ak, "stock_zh_index_daily_em", None)
+        df = safe_call(em_fn, symbol=item["symbol"]) if em_fn else None
         if df is None or df.empty:
             # 新浪接口用同样带市场前缀的代码
             df = safe_call(ak.stock_zh_index_daily, symbol=item["symbol"], retries=1)
@@ -152,6 +153,7 @@ def update_index_cache(item, today, force=False):
         if df is None or df.empty:
             _mark_cache_failed(cache, name, today)
             return None
+        df = df.rename(columns={"日期": "date", "收盘": "close"})
         df = df[["date", "close"]]
     else:
         df = safe_call(ak.index_global_hist_em, symbol=item["symbol"])
