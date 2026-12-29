@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   只报告,不改文件。红 != 错:退出码 1 是裁决输入,状态列由人改。
-  这是与「退役形态」无关的那部分检查;编号复用与状态枚举等约定拍板后再加。
+  -ReviewView 输出摘要及引用的原条目，供人工或独立会话复核。只读，不判断摘要语义。
   缺省扫 docs/scaffolds/*-ledger.md;扫不到就静默通过(0 份账本不是错)。
 
 .EXAMPLE
@@ -12,7 +12,8 @@
 #>
 param(
   [string[]]$Path = @(),
-  [switch]$Quiet
+  [switch]$Quiet,
+  [switch]$ReviewView
 )
 
 $ErrorActionPreference = 'Stop'
@@ -93,7 +94,83 @@ function Add-Finding {
   }
 }
 
-$files = Get-LedgerFiles -InputPath $Path
+# 只识别当前账本有据可查的编号。摘要的取舍留给复核者判断。
+function Test-LedgerView {
+  param([string[]]$Lines, [System.Collections.IDictionary]$Entries, [string]$File)
+  $body = Get-SectionBody -Lines $Lines -StartPattern '^##\s*二、' -EndPattern '^##\s'
+  $view = (($body -join "`n") -replace '(?s)<!--.*?-->','').Trim()
+  $coldStart = -not ($Entries.Values | Where-Object { $_.Status -notmatch '^候选' })
+  $used = @{}
+  $common = @{}
+  $red = @{}
+  $anonymous = 0
+  $reported = @{}
+  $section = ''
+  foreach ($line in ($view -split '\r?\n')) {
+    $t = $line.Trim()
+    if (!$t -or $t -match '^>') { continue }
+    # “红线”“常用”等分组可以是小标题，也可以放在行首。
+    $label = $t.Replace('**','') -replace '^(?:[-*+]\s+|\|\s*)', ''
+    if ($label -match '^#{3,}\s+(.+)$') { $section = $Matches[1]; continue }
+    $group = $section
+    if ($label -match '^(指针|历史|来源|适用范围|红线|常用|候选)\s*[:：|]\s*(.*)$') {
+      $group = $Matches[1]
+      $label = $Matches[2]
+    }
+    if ($group -match '^(指针|历史|来源|适用范围)') { continue }
+    $isRed = $group -match '^红线'
+    $isItem = $t -match '^[-*+]\s+' -or ($t -match '^\|' -and $t -notmatch '^\|\s*(?:[:\-]|#\s*\||ID\s*\||编号\s*\|)')
+    $candidatePrefix = $group -match '候选' -or $label -match '^(?:\[(?:本地|通用)\]\s*)?[\[（(]?候选'
+    $found = $false
+    foreach ($part in ($t -split '·')) {
+      $ids = @([regex]::Matches($part, '(?<![A-Za-z0-9_])([A-Za-z]+\d+)(?![A-Za-z0-9_])') |
+        ForEach-Object { $_.Value } | Where-Object { $Entries.Contains($_) } | Select-Object -Unique)
+      if (!$ids.Count) { continue }
+      $found = $true
+      $candidateAllowed = $coldStart -and ($candidatePrefix -or $part -match '候选')
+      $layers = [regex]::Matches($part, '\[(本地|通用)\]')
+      foreach ($id in $ids) {
+        $entry = $Entries[$id]
+        $used[$id] = $true
+        if ($isRed) { $red[$id] = $true } else { $common[$id] = $true }
+        if ($entry.Status -match '^退役') {
+          if (!$reported[$id]) {
+            Add-Finding 'FAIL' 'L-VIEW-RETIRED' ("{0}: 视图里出现已退役条目 {1}" -f $File, $id)
+            $reported[$id] = $true
+          }
+        } elseif ($entry.Status -match '^观察级' -or
+                  ($entry.Status -match '^候选' -and !$candidateAllowed)) {
+          Add-Finding 'FAIL' 'L-VIEW-STATUS' ("{0}: 请核对视图 {1}，原状态为 {2}" -f $File, $id, $entry.Status)
+        }
+        # 多个 ID 共用一段文字时不猜标签归属。
+        if ($ids.Count -eq 1 -and $layers.Count -eq 1 -and $layers[0].Value -ne $entry.Layer) {
+          Add-Finding 'WARN' 'L-VIEW-LAYER' ("{0}: {1} 视图标为 {2}，原条目为 {3}" -f $File,$id,$layers[0].Value,$entry.Layer)
+        }
+      }
+    }
+    if ($isItem -and !$isRed -and !$found) { $anonymous++ }
+  }
+  foreach ($id in $red.Keys) { $common.Remove($id) }
+  $count = $common.Count + $anonymous
+  if ($count -gt $ViewLimit) {
+    Add-Finding 'WARN' 'L-VIEW' ("{0}: 常用条目 {1} 条,超过上限 {2}" -f $File, $count, $ViewLimit)
+  }
+  if ($ReviewView) {
+    Write-Output '## 交接视图'
+    Write-Output $view
+    Write-Output ''
+    Write-Output '## 账本原文'
+    foreach ($id in $Entries.Keys) {
+      if ($used[$id]) {
+        $e = $Entries[$id]
+        Write-Output ("{0} {1} {2} {3} {4}" -f $id,$e.Layer,$e.Status,$e.Judge,$e.Claim)
+      }
+    }
+    if (!$used.Count) { Write-Output '没有匹配到本账本编号。请手工核对摘要来源。' }
+  }
+}
+
+$files = @(Get-LedgerFiles -InputPath $Path)
 if ($files.Count -eq 0) {
   if (-not $Quiet) { Write-Output "未发现账本(docs/scaffolds/*-ledger.md),无事可查。" }
   exit 0
@@ -108,7 +185,7 @@ foreach ($file in $files) {
   }
 
   # 一、条目
-  $rowStatus = @{}
+  $entries = [ordered]@{}
   $prevIdNum = 0
   $entryBody = Get-SectionBody -Lines $lines -StartPattern '^##\s*一、' -EndPattern '^##\s'
   if ($entryBody.Count -eq 0) {
@@ -153,10 +230,10 @@ foreach ($file in $files) {
           continue
         }
         if (-not [string]::IsNullOrWhiteSpace($id)) {
-          if ($rowStatus.ContainsKey($id)) {
+          if ($entries.Contains($id)) {
             Add-Finding 'FAIL' 'L-ID-DUP' ("{0}: 编号 {1} 重复" -f $file, $id)
           } else {
-            $rowStatus[$id] = $status
+            $entries[$id] = [pscustomobject]@{ Status=$status; Layer=$layer; Claim=$claim; Judge=$judge }
           }
           if ($id -match '^L(\d+)$') {
             $num = [int]$Matches[1]
@@ -201,11 +278,12 @@ foreach ($file in $files) {
     }
   }
 
-  # 三、退役记录:退役行必须留档,且必须写替代(或「无替代」)与证据
+  # 按标题识别退役记录，兼容第三节为迁移说明的早期账本。
+  # 退役行必须留档,且必须写替代(或「无替代」)与证据
   $retiredIds = @()
-  foreach ($k in $rowStatus.Keys) { if ($rowStatus[$k] -match '^退役') { $retiredIds += $k } }
+  foreach ($k in $entries.Keys) { if ($entries[$k].Status -match '^退役') { $retiredIds += $k } }
   $recordIds = @()
-  $recordBody = Get-SectionBody -Lines $lines -StartPattern '^##\s*三、' -EndPattern '^##\s'
+  $recordBody = Get-SectionBody -Lines $lines -StartPattern '^##\s*(?:[一二三四五六七八九十]+、\s*)?退役记录' -EndPattern '^##\s'
   if ($recordBody.Count -gt 0) {
     $h = -1
     for ($i = 0; $i -lt $recordBody.Count; $i++) {
@@ -243,7 +321,7 @@ foreach ($file in $files) {
     }
   }
   foreach ($rid in $recordIds) {
-    if (-not $rowStatus.ContainsKey($rid)) {
+    if (-not $entries.Contains($rid)) {
       Add-Finding 'FAIL' 'L-RETIRE-ROW-GONE' ("{0}: 退役记录引用了 {1},但条目里没有这一行(生效过的条目退役后必须留在账本)" -f $file, $rid)
     }
   }
@@ -253,28 +331,7 @@ foreach ($file in $files) {
     }
   }
 
-  # 二、视图容量
-  $viewBody = Get-SectionBody -Lines $lines -StartPattern '^##\s*二、' -EndPattern '^##\s'
-  $viewItems = 0
-  foreach ($l in $viewBody) {
-    $t = $l.Trim()
-    if ($t -eq '') { continue }
-    if ($t.StartsWith('<!--') -or $t.StartsWith('>')) { continue }
-    if ($t.StartsWith('|') -and (Split-TableRow -Line $t)[0] -eq '') { continue }
-    if ($t -match '^[-*]\s+' -or ($t.StartsWith('|') -and $t -notmatch '^[\|\s\-:]+$')) { $viewItems++ }
-  }
-  if ($viewItems -gt $ViewLimit) {
-    Add-Finding 'WARN' 'L-VIEW' ("{0}: 视图 {1} 条,超过上限 {2}" -f $file, $viewItems, $ViewLimit)
-  }
-  $reportedRetired = @{}
-  foreach ($l in $viewBody) {
-    foreach ($m in [regex]::Matches($l, 'L\d+')) {
-      if (($retiredIds -contains $m.Value) -and (-not $reportedRetired.ContainsKey($m.Value))) {
-        $reportedRetired[$m.Value] = $true
-        Add-Finding 'FAIL' 'L-VIEW-RETIRED' ("{0}: 视图里出现已退役条目 {1}(退役行只留在账本,不进视图)" -f $file, $m.Value)
-      }
-    }
-  }
+  Test-LedgerView -Lines $lines -Entries $entries -File $file
 }
 
 if (-not $Quiet) {

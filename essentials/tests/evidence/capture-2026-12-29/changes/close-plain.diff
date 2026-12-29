@@ -1,0 +1,41 @@
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -734,17 +734,31 @@
+             self.assertNotIn("[delivery-residue]", clean.stdout)
+ 
+     def test_delivery_residue_covers_deployed_templates(self):
+-        """docs-templates/ 被一致性检查排除,但模板副本正落在这里,必须扫。"""
++        """两个模板目录都在常规扫描范围外，投放残留仍须逐处报出。"""
+         with tempfile.TemporaryDirectory() as tmp:
+             root = Path(tmp)
+             write(root / "AGENTS.md", "# Demo\n")
+-            write(
+-                root / "docs-templates" / "module-doc.md",
+-                "# Module\n\n> **使用方式:** 复制本文件到 `docs/modules/x.md` 后填写。\n",
+-            )
++            paths = ("docs-templates/module-doc.md", "docs/templates/module-doc.md")
++            for path in paths:
++                write(
++                    root / path,
++                    "# Module\n\n> **使用方式:** 复制本文件到 `docs/modules/x.md` 后填写。\n",
++                )
+             proc = run_script("check-consistency.py", "--root", ".", cwd=root)
+-            self.assertIn("[delivery-residue]", proc.stdout)
+-            self.assertIn("docs-templates/module-doc.md:3", proc.stdout)
++            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
++            for path in paths:
++                self.assertEqual(proc.stdout.count(f"[delivery-residue] {path}:3 "), 1, proc.stdout)
++
++    def test_delivery_residue_counts_live_template_once(self):
++        """同一份模板既在 .live 中又被模板目录扫描命中，只报一次。"""
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            write(root / "docs" / ".live", "templates/module-doc.md\n")
++            write(root / "docs" / "templates" / "module-doc.md", "复制本文件到 docs/modules/x.md\n")
++            proc = run_script("check-consistency.py", "--root", ".", cwd=root)
++            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
++            self.assertEqual(proc.stdout.count("[delivery-residue]"), 1, proc.stdout)
++            self.assertIn("docs/templates/module-doc.md:1 ", proc.stdout)
+ 
+     def test_delivery_residue_skips_fenced_code_but_scans_comments(self):
+         """fenced code 是示例，放过；HTML 注释照扫——AI 也把它当指令读。"""

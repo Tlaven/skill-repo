@@ -299,9 +299,8 @@ npm install -g pptxgenjs sharp
 
 On Windows, `soffice.py` auto-detects common install paths (`Program Files\LibreOffice\...`, scoop's `apps\libreoffice\current\LibreOffice\program\`); override anytime with the `SOFFICE_PATH` env var.
 
-## 验收（acceptance）
+## 验收
 
-- **档位:** acceptance（交付级）
 - **一键复跑:** `python tests/run_tests.py`（8 组负控 + 干净基线 + 端到端；证据落 `tests/evidence/`）
 - **免渲染自测:** `python tests/c5_selftest.py`、`python tests/c7_selftest.py`（检查器自身的红/绿验证——先红一次原则）
 - **钩子 / CI 子集:** `powershell -NoProfile -ExecutionPolicy Bypass -File eval/run.ps1`（只跑 C5/C7 检查器自测——人造输入，不依赖渲染器与 `pdftotext` 版本；**全量套件不进钩子**：它依赖本机渲染链，同一批 deck 在 Git 自带的 `pdftotext` 下会多出 C7/C8 误报）

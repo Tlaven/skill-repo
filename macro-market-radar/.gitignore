@@ -7,3 +7,6 @@
 # Python 缓存
 __pycache__/
 *.pyc
+
+# Local development material (not for public release)
+/eval/

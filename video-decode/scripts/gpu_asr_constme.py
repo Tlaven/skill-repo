@@ -18,7 +18,7 @@
 输出 (url 模式默认 <临时目录>/video-decode/<id>; audio 模式默认音频同目录):
     transcript.txt      清洗后纯文本 (按 500 字换行)
     transcript.raw.txt  原样转写文本 (回溯用)
-退出码: 0=成功, 1=错误, 2=工具/模型缺失且未启用自动下载
+退出码: 0=成功, 1=错误, 2=参数错误或工具/模型缺失且未启用自动下载
 
 工具缓存 (复用, 勿删): %LOCALAPPDATA%\\video-decode\\const-whisper\\cli\\main.exe + ggml-<model>.bin
 自动下载: cli.zip (GitHub releases 1.12.0) + HF 模型 (hf-mirror.com 兜底)。
@@ -209,6 +209,8 @@ def main():
     ap.add_argument("--no-download", action="store_true", help="禁止自动下载工具/模型")
     ap.add_argument("--show-output", action="store_true", help="打印 main.exe 原始输出尾部 (调试)")
     args = ap.parse_args()
+    if not args.lang.strip():
+        ap.error("--lang 需要明确的原声语言代码")
 
     allow_dl = not args.no_download
     exe = ensure_tool(args.tool_root, allow_dl)

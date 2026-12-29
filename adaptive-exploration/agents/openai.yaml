@@ -1,0 +1,4 @@
+interface:
+  display_name: "Adaptive Exploration"
+  short_description: "在开发和研究中，根据新证据调整探索方式、协作和后续投入"
+  default_prompt: "请用 $adaptive-exploration 推进当前任务，根据已有经验调整后续工作。"

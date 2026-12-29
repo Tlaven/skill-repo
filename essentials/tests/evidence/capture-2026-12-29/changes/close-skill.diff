@@ -1,0 +1,25 @@
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -746,6 +746,22 @@
+             self.assertIn("[delivery-residue]", proc.stdout)
+             self.assertIn("docs-templates/module-doc.md:3", proc.stdout)
+ 
++    def test_delivery_residue_scans_docs_templates_once_with_live_allowlist(self):
++        """docs/templates/ 下的模板无论是否列入 .live 都扫一次，普通文档仍按清单扫描。"""
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            docs = root / "docs"
++            write(docs / ".live", "templates/listed.md\n")
++            for path in ("templates/listed.md", "templates/sub/extra.markdown", "draft.md"):
++                write(docs / path, "填完请删掉本行。\n")
++
++            proc = run_script("check-consistency.py", "--root", ".", "--strict", cwd=root)
++            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
++            for name in ("listed.md", "sub/extra.markdown"):
++                warning = f"[delivery-residue] docs/templates/{name}:1"
++                self.assertEqual(proc.stdout.count(warning), 1, proc.stdout)
++            self.assertNotIn("docs/draft.md", proc.stdout)
++
+     def test_delivery_residue_skips_fenced_code_but_scans_comments(self):
+         """fenced code 是示例，放过；HTML 注释照扫——AI 也把它当指令读。"""
+         with tempfile.TemporaryDirectory() as tmp:

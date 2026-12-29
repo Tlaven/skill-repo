@@ -1,0 +1,36 @@
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -734,17 +734,22 @@
+             self.assertNotIn("[delivery-residue]", clean.stdout)
+ 
+     def test_delivery_residue_covers_deployed_templates(self):
+-        """docs-templates/ 被一致性检查排除,但模板副本正落在这里,必须扫。"""
+-        with tempfile.TemporaryDirectory() as tmp:
+-            root = Path(tmp)
+-            write(root / "AGENTS.md", "# Demo\n")
+-            write(
+-                root / "docs-templates" / "module-doc.md",
+-                "# Module\n\n> **使用方式:** 复制本文件到 `docs/modules/x.md` 后填写。\n",
+-            )
+-            proc = run_script("check-consistency.py", "--root", ".", cwd=root)
+-            self.assertIn("[delivery-residue]", proc.stdout)
+-            self.assertIn("docs-templates/module-doc.md:3", proc.stdout)
++        """两处模板副本都要查，.live 已列出的副本也只报一次。"""
++        paths = ("docs-templates/module-doc.md", "docs/templates/module-doc.md")
++        for live in (None, "", "templates/module-doc.md\n"):
++            with self.subTest(live=live), tempfile.TemporaryDirectory() as tmp:
++                root = Path(tmp)
++                write(root / "AGENTS.md", "# Demo\n")
++                for path in paths:
++                    write(root / path, "# Module\n\n> **使用方式:** 复制本文件到 `docs/modules/x.md` 后填写。\n")
++                if live is not None:
++                    write(root / "docs" / ".live", live)
++
++                proc = run_script("check-consistency.py", "--root", ".", cwd=root)
++                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
++                self.assertEqual(proc.stdout.count("[delivery-residue]"), 2, proc.stdout)
++                for path in paths:
++                    self.assertIn(f"{path}:3", proc.stdout)
+ 
+     def test_delivery_residue_skips_fenced_code_but_scans_comments(self):
+         """fenced code 是示例，放过；HTML 注释照扫——AI 也把它当指令读。"""

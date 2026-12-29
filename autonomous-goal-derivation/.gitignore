@@ -1,0 +1,5 @@
+.calibration/
+
+# Local development material (not for public release)
+/docs/
+/eval/

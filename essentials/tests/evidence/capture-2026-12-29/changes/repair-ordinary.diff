@@ -1,0 +1,82 @@
+--- a/scripts/check-consistency.py
++++ b/scripts/check-consistency.py
+@@ -18,6 +18,7 @@
+   that no live doc defines. Codes are the only legal cross-doc reference, so a
+   code without a definition means it was renamed or retired and the citation
+   rotted. Record codes (`ADR-031`) are excluded — records expire, clauses do not.
++  This check also covers the project root's `task_plan.md` (open questions).
+ - Over-budget: **no default caps**. Line budgets are per-project judgement, not a
+   rule this tool owns; pass `--max-lines N` to opt in, `--no-budget` to force off.
+ - Delivery residue: a current doc still carries lines meant for the person doing
+@@ -287,6 +288,17 @@
+             module_texts, other_texts, all_texts)
+ 
+ 
++def clause_sources(root, all_texts):
++    for file_rel, text in all_texts.items():
++        yield file_rel, text.splitlines()
++
++    # Open questions live outside docs/.live. Keep the plan local to this check.
++    plan = os.path.join(root, "task_plan.md")
++    if os.path.isfile(plan):
++        lines = read_lines(plan)
++        yield "task_plan.md", ("" if skip else line for line, skip in zip(lines, active_mask(lines)))
++
++
+ def main():
+     ap = argparse.ArgumentParser(description=__doc__)
+     ap.add_argument("--root", default=".", help="project root (default: .)")
+@@ -394,8 +406,8 @@
+     # left a rotted citation behind.
+     code_defs = set()
+     code_lines = defaultdict(list)
+-    for file_rel, text in all_texts.items():
+-        for lineno, line in enumerate(text.splitlines(), 1):
++    for file_rel, lines in clause_sources(root, all_texts):
++        for lineno, line in enumerate(lines, 1):
+             m = CODE_DEF_RE.search(line) or CODE_DEF_HEAD_RE.match(line)
+             if m:
+                 code_defs.add(m.group(1))
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -820,6 +820,40 @@
+             self.assertNotIn("D-14:", proc.stdout)
+             self.assertNotIn("ADR-031", proc.stdout)
+ 
++    def test_check_consistency_root_task_plan_codes(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            write(root / "docs" / ".live", "contract.md\n")
++            write(root / "docs" / "contract.md", "待定项见 Q-1。\n")
++            write(
++                root / "task_plan.md",
++                "| 编号 | 待作者定 |\n|---|---|\n| **Q-1** | 何时启用？ |\n",
++            )
++            proc = run_script("check-consistency.py", "--root", ".", "--strict", cwd=root)
++            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
++
++            write(root / "docs" / "contract.md", "待定项见 Q-1。\n另见 Q-2。\n")
++            write(root / "docs" / "old.md", "| **Q-2** | 旧问题 |\n")
++            proc = run_script("check-consistency.py", "--root", ".", "--strict", cwd=root)
++            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
++            self.assertNotIn("[dangling-code] Q-1", proc.stdout)
++            self.assertIn("[dangling-code] Q-2", proc.stdout)
++            self.assertIn("docs/contract.md:2", proc.stdout)
++
++    def test_check_consistency_task_plan_examples_are_not_definitions(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            write(
++                root / "task_plan.md",
++                "<!-- | **Q-2** | 示例 | -->\n"
++                "```\n| **Q-2** | 示例 |\n```\n"
++                "仍需处理 Q-2。\n",
++            )
++            proc = run_script("check-consistency.py", "--root", ".", "--strict", cwd=root)
++            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
++            self.assertIn("[dangling-code] Q-2", proc.stdout)
++            self.assertIn("task_plan.md:5", proc.stdout)
++
+     def test_check_consistency_code_defined_by_heading(self):
+         with tempfile.TemporaryDirectory() as tmp:
+             root = Path(tmp)

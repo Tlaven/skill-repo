@@ -1,0 +1,4 @@
+interface:
+  display_name: "Autonomous Goal Derivation"
+  short_description: "保留母目标原话，从当前处境自主选择子目标，随实践更新理解和下一步"
+  default_prompt: "用 $autonomous-goal-derivation 从我给的方向自主选择值得追求的子目标并动手检验。保留我的原话，根据结果判断接着做什么，或等什么变化再看。"

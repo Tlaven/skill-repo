@@ -49,7 +49,9 @@ python scripts/yt_transcript.py --url "URL"
 
 **Step 2 健康度检查** (读脚本 stdout):
 - `TRANSCRIPT:` / `META:` 路径拿到手
-- `NO_SUBTITLES` (退出码 2) → **先看 `[meta] duration=` 是否 None**: 是 ⇒ 提取被风控降级 (字幕可能其实存在), 先用持久方案重跑 (`--cookies "%LOCALAPPDATA%\yt-cookies.txt" --player-client mweb`), 别急着 ASR; duration 正常且仍 exit 2 才是真无字幕 → 走 ASR 降级。**本机 (无 NVIDIA) 首选 GPU 快路径**: `python scripts/gpu_asr_constme.py --url "URL" --lang en|zh` (**`--lang` 必填无默认值**, AMD DirectCompute, 实测 4~7x 实时, medium 模型已缓存, 缺时自动下载并打印体量)。GPU 不可用时再用 CPU 方案: `python scripts/asr_transcribe.py --url "URL" --model small|medium`, **先告知成本再动手** (模型 0.5~1.5GB, CPU 约 0.5~1x 实时; 试跑 small, 要准 medium)
+- `NO_SUBTITLES` (退出码 2) → **先看 `[meta] duration=` 是否 None**。若是，字幕可能仍存在，先用持久方案重跑 (`--cookies "%LOCALAPPDATA%\yt-cookies.txt" --player-client mweb`)。时长正常且仍退出 2 时走 ASR。
+- **按原声选语言。** 已知原声就由 Agent 填入 `--lang`，从 GPU 切到 CPU 时沿用。别根据用户提问的语言或译文猜原声。GPU 快路径必须指定语言。CPU 备用路径在原声未明时可省略该参数，由多语模型检测。先核对检测结果与开头的实际语音是否相符，只有仍无法判断且影响交付时才问用户。【引用：[faster-whisper 1.2.1](https://github.com/SYSTRAN/faster-whisper/blob/v1.2.1/faster_whisper/transcribe.py#L922-L961)】
+- **本机首选 GPU 快路径** (AMD DirectCompute，实测 4~7x 实时，medium 模型已缓存，缺时自动下载并打印体量)。GPU 不可用或无法确定原声而需转 CPU 时，**先告知成本再动手** (模型 0.5~1.5GB，CPU 约 0.5~1x 实时，试跑 small，要准 medium)。
 - `BOT_CHECK` (退出码 3) → YouTube 临时风控, **不是脚本问题**; **本机已装持久方案**: `--cookies "%LOCALAPPDATA%\yt-cookies.txt" --player-client mweb` (POT provider + 专用登录 profile; 详见 toolchain-notes.md, cookies 过期跑 `scripts/yt_cookies.py` 刷新), 不要反复硬试
 - `chars_per_min` 异常 (不在 80~450) 或 chars 过短 → 字幕可能残缺, 在解读中如实标注
 
@@ -110,8 +112,8 @@ python scripts/yt_transcript.py --url "https://youtu.be/XXXX" --langs en,zh --wo
 # 例 3: 无字幕 (退出码 2) -> GPU 快路径 (本机首选, --lang 必填)
 python scripts/gpu_asr_constme.py --url "URL" --lang en
 
-# 例 3b: GPU 不可用 -> CPU 降级 (先告知成本, 让用户选模型)
-python scripts/asr_transcribe.py --url "URL" --model medium --workdir "C:/path/out"
+# 例 3b: 同一段英语原声改用 CPU，先告知成本
+python scripts/asr_transcribe.py --url "URL" --model medium --lang en --workdir "C:/path/out"
 
 # 例 4: BOT_CHECK 持久方案 (本机已装): 登录态 cookies + mweb 客户端
 python scripts/yt_transcript.py --url "URL" --cookies "%LOCALAPPDATA%\yt-cookies.txt" --player-client mweb
@@ -133,6 +135,10 @@ python scripts/yt_transcript.py --url "URL" --cookies "%LOCALAPPDATA%\yt-cookies
 
 - `references/toolchain-notes.md` — 本机环境事实 + PowerShell 坑 + **ASR 降级阶梯 / GPU 快路径** (踩坑/降级时读)
 - `references/factcheck-guide.md` — claim 抽取、信源分级、四类结论定义与模板 (Phase 2 时读)
+
+## 验收
+
+`eval/run.ps1` 离线检查 GPU 缺参和工具缺失时的行为。用替身核对 CPU 省略语言时交给模型检测、显式空值被拒绝、指定英语或中文时两条路径都按原值传递。CPU 空稿应报错并保留已有稿件。没有实际加载模型，语言识别和转写质量需用音频另验。
 
 ## 演化记录
 

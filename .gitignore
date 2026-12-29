@@ -20,3 +20,9 @@ essentials/.calibration/
 
 # 本地抽象项目脚手架（仅本地使用，不随仓库分发）
 /notes/
+
+# Local development material (not for public release)
+/aigc-derate/
+/thesis-docx/
+/AGENTS.md
+/scripts/

@@ -4,3 +4,6 @@ __pycache__/
 out/
 cookies.txt
 *.txt.cookies
+
+# Local development material (not for public release)
+/eval/

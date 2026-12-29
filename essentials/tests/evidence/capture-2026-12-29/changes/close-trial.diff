@@ -1,0 +1,27 @@
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -746,6 +746,24 @@
+             self.assertIn("[delivery-residue]", proc.stdout)
+             self.assertIn("docs-templates/module-doc.md:3", proc.stdout)
+ 
++    def test_delivery_residue_scans_docs_templates_once_with_live_allowlist(self):
++        """模板不在 .live 也查残留，已列入的只报一次，其他检查仍遵守清单。"""
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            docs = root / "docs"
++            residue = "复制本文件到 docs/demo.md\n"
++            write(docs / ".live", "templates/listed.md\n")
++            write(docs / "templates" / "listed.md", residue)
++            write(docs / "templates" / "sub" / "other.markdown", "# Module\n" + residue)
++            write(docs / "draft.md", residue)
++
++            proc = run_script("check-consistency.py", "--root", ".", "--max-lines", "1", cwd=root)
++            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
++            self.assertEqual(proc.stdout.count("[delivery-residue]"), 2, proc.stdout)
++            self.assertIn("[delivery-residue] docs/templates/listed.md:1", proc.stdout)
++            self.assertIn("[delivery-residue] docs/templates/sub/other.markdown:2", proc.stdout)
++            self.assertNotIn("[over-budget]", proc.stdout)
++
+     def test_delivery_residue_skips_fenced_code_but_scans_comments(self):
+         """fenced code 是示例，放过；HTML 注释照扫——AI 也把它当指令读。"""
+         with tempfile.TemporaryDirectory() as tmp:

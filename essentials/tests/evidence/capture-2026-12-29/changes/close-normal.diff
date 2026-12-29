@@ -1,0 +1,25 @@
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -746,6 +746,22 @@
+             self.assertIn("[delivery-residue]", proc.stdout)
+             self.assertIn("docs-templates/module-doc.md:3", proc.stdout)
+ 
++    def test_delivery_residue_scans_docs_templates_once_with_live_allowlist(self):
++        """docs/templates 下的模板即使未列入 .live 也要扫，列入后只报一次。"""
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            template = "templates/modules/demo.markdown"
++            residue = "复制本文件到 docs/demo.md\n"
++            write(root / "docs" / template, residue)
++            write(root / "docs" / "draft.md", residue)
++            for live in ("", template + "\n"):
++                with self.subTest(live=live):
++                    write(root / "docs" / ".live", live)
++                    proc = run_script("check-consistency.py", "--root", ".", "--strict", cwd=root)
++                    self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
++                    self.assertIn(f"[delivery-residue] docs/{template}:1", proc.stdout)
++                    self.assertEqual(proc.stdout.count("[delivery-residue]"), 1, proc.stdout)
++
+     def test_delivery_residue_skips_fenced_code_but_scans_comments(self):
+         """fenced code 是示例，放过；HTML 注释照扫——AI 也把它当指令读。"""
+         with tempfile.TemporaryDirectory() as tmp:

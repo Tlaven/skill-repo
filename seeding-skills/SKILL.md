@@ -5,8 +5,6 @@ description: "Skill design guide built on the seeding paradigm: skills are seeds
 
 # Seeding Skills — 在实践中生长的 skill
 
-> **本 skill 的主型:元型**(副型:判断型——它也在教"哪种写法该选")。
-
 ## 核心哲学(双维度)
 
 **skill 是一颗在实践中生长的种子;它的作用,是给 agent 提供"能把推理压对、引对"的上下文与能力。**
@@ -147,7 +145,7 @@ description: "<做什么>. TRIGGER: <精准触发词>"
 # <Skill 名称>
 
 ## 定位
-一句话说什么 + **主型(/副型)** + 关键边界(不做什么 / 不替用户做什么)。
+一句话说什么 + 关键边界(不做什么 / 不替用户做什么)。类型不写在这里——它是写作时的取舍与复核时的判据,不是产物的一部分。
 
 ## 何时用 / 不该用
 精准的触发条件 + 排除场景(防误触发)。
@@ -166,7 +164,7 @@ description: "<做什么>. TRIGGER: <精准触发词>"
 links to references/*.md(一层深度)
 ```
 
-> 这是默认骨架;逐型替换项与清单见 [references/skill-types.md](references/skill-types.md)。实际 skill 需要验收段时,补 `## 验收`(档位 + 入口)。
+> 这是默认骨架;逐型替换项与清单见 [references/skill-types.md](references/skill-types.md)。实际 skill 需要验收段时,补 `## 验收`(入口),并在 AGENTS.md 的表里登记验收档。
 
 ---
 
@@ -215,7 +213,7 @@ links to references/*.md(一层深度)
 
 ### 内容健康
 
-- [ ] 标了主型(/副型),放在「定位」或「验收」段?
+- [ ] 审计者已自行判型,结论记在复核结论里(不要求 skill 正文自报类型)?
 - [ ] 有一句话核心定位?
 - [ ] 有精准的「何时用 / 不该用」?
 - [ ] 该主型的必写项(API / 示例形态按型)齐全?(见 [references/skill-types.md](references/skill-types.md))
@@ -247,9 +245,9 @@ links to references/*.md(一层深度)
 
 ---
 
-## 验收(teach-back)
+## 验收
 
-- **档位:** teach-back(无确定性产物;验收 = 独立复核)。
+- **方式:** 独立复核（无确定性产物）。
 - **流程:** 派一个看不到本会话的独立 agent,只给目标 skill 的 `SKILL.md` + 它的 references + 本 skill 的「判型」「Audit checklist」与 `references/skill-types.md`;产出:主型判定 / 类型特有缺口 / 判定(通过 / 不通过 / 需人拍板)。
 - **判据:** ① 主型与失败模式一致;② 该主型必写项齐全;③ 审计按适用项计且不通过 ≤1/5;④ 引用一层深度,能力型无可执行伪抽象。
 - **留档:** 结论写目标 skill 的 `docs/reviews/` 或提交信息;未复核留痕。
