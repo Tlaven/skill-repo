@@ -91,7 +91,7 @@
 | **不适用** | L4；从文档正文自动抽命令；判断验收是否有效 |
 | **输入 / 参数** | `--root`、`--manifest`、`--run`、`--timeout`（默认 300s）、`--strict`、`--json` |
 | **输出 / 退出码** | 默认**只列不跑**并标「未复跑」；`--run` 才执行清单显式命令，输出 `[PASS]` / `[FAIL]`；`--strict` 缺验收 / 空 N2 家 / manifest 覆盖不足退 1；`--run` 模式任一命令失败也退 1 |
-| **保证 / 不保证** | 只执行 manifest 显式命令，不接受从文档抽的命令；会报覆盖不足，但不保证验收语义有效 |
+| **保证 / 不保证** | 只执行 manifest 显式命令；会报覆盖不足，但不保证验收语义有效 |
 | **配置点** | `scripts/l2-docs.txt`；manifest 路径（相对 `--root`） |
 | **已知边界** | 一个模块只有一个 `novelty=N2` 标记时，后续单元可能被吞——多单元要每个单元一个标记（`check-doc-refs` 只能按标记计数）；`manifest.doc` 只是来源标记，不校验存在，错的 manifest 仍可能跑；`shell=True` / `cwd` 是信任边界（cwd 已限制在项目根内） |
 
@@ -181,7 +181,7 @@ python scripts/run-n2-acceptance.py --root . --manifest docs/n2-acceptance.json 
 python scripts/check-consistency.py --root . --ignore localhost,http,https
 #    术语下沉候选（可选、粗判，人工复核）
 python scripts/check-consistency.py --root . --glossary-locality --ignore amp,wl
-#    只关心预算（显式给值才查；不传就不查；--no-budget 强制关闭）
+#    只关心预算（显式给值才查，--no-budget 强制关闭）
 python scripts/check-consistency.py --root . --max-lines 400
 ```
 
@@ -334,7 +334,7 @@ jobs:
 - 改写式副本与纯文本引用（`见核对记录 …`）不报——加了易误伤；
 - 机器只查**结构性**（动不动、链在不在、字段缺不缺）；语义对不对仍靠复核 + 人。
 
-`run-n2-acceptance.py --run` 会执行命令：只跑清单里显式列出的，不接受从文档里自动抽取的命令。
+`run-n2-acceptance.py --run` 只执行清单里显式列出的命令。
 
 ## 九、改动纪律
 
@@ -355,7 +355,7 @@ jobs:
 
 ### 2. 修改行为
 
-**只改行为时**，同步改脚本、对应卡片和测试；只有状态或取舍变了，才动「工具集」和「工具矩阵」。**不要只改脚本。**
+**只改行为时**，同步改脚本、对应卡片和测试；只有状态或取舍变了，才动「工具集」和「工具矩阵」。
 
 ### 3. 脚本注释标准
 

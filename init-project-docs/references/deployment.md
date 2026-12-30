@@ -5,11 +5,11 @@
 
 ## 一、七条权威规则
 
-1. **快照型**（dual-use）：skill 是源，项目是只读快照；升级时重拷或 diff，**项目不改这份快照**。
-2. **工作副本型**（deploy-only）：项目是工作副本，可编辑；skill 模板是上游默认。升级**不覆盖**项目副本，只提供 diff。
+1. **快照型**（dual-use）：skill 是源，项目是只读快照；升级时重拷或 diff。
+2. **工作副本型**（deploy-only）：项目是工作副本，可编辑；skill 模板是上游默认。升级时只提供 diff。
 3. **skill-only**：skill 是唯一副本，项目没有。
 4. **脚本**：skill 是源，项目是复制品；项目不改脚本，要变体回 skill 侧。
-5. **dual-use 路径**：dual-use 文件用**裸文件名**（`lifecycle.md` / `verification.md` / `acceptance.md` / `methodology.md` / `teach-back-verifier-prompt.md`），两边同名；脚本用 `scripts/`。**不写 `references/`，也不写 `docs-templates/`**。
+5. **dual-use 路径**：dual-use 文件用**裸文件名**（`lifecycle.md` / `verification.md` / `acceptance.md` / `methodology.md` / `teach-back-verifier-prompt.md`），两边同名；脚本用 `scripts/`。
 6. **投放闭包**：投放件里的引用，必须落到投放后的项目里真实存在的东西；**skill-only 内容不构成依赖**。
 7. **反向闭包**：投放件里不留投放过程。只对"正在投放的人"有意义的句子（怎么复制、投到哪、填完删什么）留在本文件与 `setup.md`；进了产物就是污染。判据：`scripts/delivery-residue.txt`。
 8. **变体登记**：项目改脚本 / 加规则例外，必须在项目 L1 登记（理由 / 状态：待回写 / 批准）；未登记的分叉按漂移处理，升级时按登记重放。
@@ -62,9 +62,9 @@
 | Windsurf | `.windsurfrules` |
 | GitHub Copilot | `.github/copilot-instructions.md` |
 
-**投放动作（工作副本型一律）：** 拷贝后删掉目标文件里的 `<!-- … -->` 引导注释——它们只对填写者可见，不进产物。
+**投放动作（工作副本型一律）**　`<!-- … -->` 引导注释供填写者使用，拷贝后从目标文件中删掉。
 
-**同步基线不进正文：** 投放件的来源版本记在投放目录的 `.sync-base`（一行一个 `文件名 来源@sha  # 类型`），升级时据此算 diff；正文里不写 `synced-from`。
+**同步基线**　投放件的来源版本只记在投放目录的 `.sync-base`（一行一个 `文件名 来源@sha  # 类型`），升级时据此算 diff。
 
 ## 五、脚本
 
@@ -109,8 +109,8 @@ L1、`docs/`（architecture / modules / glossary / core-analysis / n2-acceptance
 
 1. **先看清单**：`python scripts/check-consistency.py --root .`（不加 `--strict`，只看不拦），拿到 `[delivery-residue]` 列出的 `文件:行` 与原文。`docs-templates/` 也在扫描范围内——模板副本就在那里。
 2. **逐行处理，不整段删**：模板身份句（「本文件是…模板」「复制本文件到…」「使用方式：…」）整行删；写作规则句（「只写现状」「目录归 L1 的活文档索引」）**改写保留**——它们对读者仍有用，删了会写错。
-3. **快照型直接重拷**：`methodology.md` / `lifecycle.md` / `verification.md` / `acceptance.md` 是只读副本，用新版覆盖，不手工改。
+3. **快照型直接重拷**：`methodology.md` / `lifecycle.md` / `verification.md` / `acceptance.md` 是只读副本，用新版覆盖。
 
 清理完再开 `--strict`。检查默认不阻断，未清理的项目照常能跑。
 
-**methodology 的边界**：它是 skill 规则的**投放副本**，不是独立的规则书——项目不改它，skill 升级时重拷。项目特有的约定写在 L1 / `docs/` 里（如条款前缀、跨层工件族），不写进 methodology。
+**methodology 的边界**　项目使用 skill 规则的只读副本，升级时重拷。项目特有的约定写在 L1 / `docs/` 里（如条款前缀、跨层工件族）。
